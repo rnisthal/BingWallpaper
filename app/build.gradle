@@ -83,6 +83,8 @@ dependencies {
     testImplementation deps.robolectric
     testImplementation deps.junit
     testImplementation 'joda-time:joda-time:2.10.13'
+    // Optional in common-core, but the JVM needs it to load the logging classes.
+    testImplementation 'com.orhanobut:logger:2.2.0'
     //android system
     implementation kdeps.core
     implementation deps.annotations
