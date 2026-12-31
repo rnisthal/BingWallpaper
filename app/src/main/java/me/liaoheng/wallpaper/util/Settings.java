@@ -242,6 +242,10 @@ public class Settings {
         SettingTrayPreferences.get().put(LIVE_WALLPAPER_BASE_URL, baseUrl);
     }
 
+    public static Completable setLiveWallpaperBaseUrlAsync(String baseUrl) {
+        return SettingTrayPreferences.get().putStringAsync(LIVE_WALLPAPER_BASE_URL, baseUrl);
+    }
+
     public static String getLiveWallpaperBaseUrl() {
         return SettingTrayPreferences.get().getString(LIVE_WALLPAPER_BASE_URL, "");
     }

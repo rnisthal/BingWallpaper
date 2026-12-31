@@ -4,8 +4,6 @@ import android.app.AlarmManager;
 import android.content.Context;
 import android.os.Looper;
 
-import androidx.datastore.preferences.rxjava3.RxPreferenceDataStoreBuilder;
-import androidx.datastore.rxjava3.RxDataStore;
 import androidx.work.Configuration;
 import androidx.work.WorkManager;
 
@@ -15,8 +13,6 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -36,11 +32,7 @@ public class BingWallpaperJobManagerTest extends BaseTest {
     @Test
     public void disablingTimerWithoutLiveServiceStopsAlarmAndWork() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
-        // The production multi-process store needs a native library that the JVM cannot load.
-        ReflectionHelpers.setStaticField(SettingTrayPreferences.class, "mPreferences",
-                ReflectionHelpers.callConstructor(SettingTrayPreferences.class,
-                        ClassParameter.from(RxDataStore.class,
-                                new RxPreferenceDataStoreBuilder(context, "test").build())));
+        initSettings(context);
         WorkManager.initialize(context, new Configuration.Builder().setExecutor(command -> { }).build());
         LocalDate today = LocalDate.now();
         Settings.setJobType(context, Settings.TIMER);
