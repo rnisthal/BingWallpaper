@@ -12,6 +12,7 @@ import org.robolectric.shadows.ShadowLog;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import me.liaoheng.wallpaper.util.SettingTrayPreferences;
 
 /**
@@ -33,7 +34,8 @@ public class BaseTest {
         ReflectionHelpers.setStaticField(SettingTrayPreferences.class, "mPreferences",
                 ReflectionHelpers.callConstructor(SettingTrayPreferences.class,
                         ClassParameter.from(RxDataStore.class,
-                                new RxPreferenceDataStoreBuilder(context, "test").build())));
+                                new RxPreferenceDataStoreBuilder(context, "test")
+                                        .setIoScheduler(Schedulers.trampoline()).build())));
     }
 
     public void log(String msg, Object... o) {

@@ -554,9 +554,6 @@ public class LiveWallpaperService extends WallpaperService {
         }
 
         private void selectWallpaper() {
-            if (mActionHandler == null) {
-                return;
-            }
             Rect frame = getSurfaceHolder().getSurfaceFrame();
             DownloadBitmap image = mImageCache.get(mLastFile.key(frame.width(), frame.height()));
             boolean portrait = DownloadBitmap.isPortrait(LiveWallpaperService.this,
@@ -673,11 +670,11 @@ public class LiveWallpaperService extends WallpaperService {
         }
 
         private void postSelectWallpaper() {
-            if (mLastFile == null || mDrawHandlerHelper == null) {
+            if (mLastFile == null || mActionHandler == null) {
                 return;
             }
-            mDrawHandlerHelper.removeCallbacks(mSelectWallpaperRunnable);
-            mDrawHandlerHelper.postDelayed(mSelectWallpaperRunnable, 50);
+            mActionHandler.removeCallbacks(mSelectWallpaperRunnable);
+            mActionHandler.postDelayed(mSelectWallpaperRunnable, 50);
         }
 
         @Override
@@ -799,7 +796,6 @@ public class LiveWallpaperService extends WallpaperService {
                         mActionHandler.sendDelayed(PREVIEW, 0);
                         return;
                     }
-                    d.updateSize(getSurfaceHolder());
                     mLastFile = d;
                     mImageCache.put(d.key(), d);
                     postDraw();

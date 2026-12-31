@@ -5,7 +5,10 @@ import android.app.WallpaperManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.net.ConnectivityManager;
+import android.os.Handler;
 import android.os.Looper;
 import android.service.wallpaper.WallpaperService;
 
@@ -24,15 +27,19 @@ import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import io.reactivex.rxjava3.observers.ResourceObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
 import me.liaoheng.wallpaper.BaseTest;
 import me.liaoheng.wallpaper.TestApplication;
 import me.liaoheng.wallpaper.model.Wallpaper;
+import me.liaoheng.wallpaper.model.WallpaperImage;
 import me.liaoheng.wallpaper.util.BingWallpaperUtils;
+import me.liaoheng.wallpaper.util.BitmapCache;
 import me.liaoheng.wallpaper.util.NotificationUtils;
 import me.liaoheng.wallpaper.util.Settings;
 
@@ -121,10 +128,45 @@ public class LiveWallpaperServiceTest extends BaseTest {
         dispatch(image("new", true));
         shadowOf(Looper.getMainLooper()).idle();
 
-        ReflectionHelpers.callInstanceMethod(mEngine, "selectWallpaper");
+        mEngine.onSurfaceChanged(mEngine.getSurfaceHolder(), 0, 1920, 1080);
+        // The resize is chosen on the main thread, where newer images are also applied.
+        shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS);
+        assertTrue(ReflectionHelpers.<Handler>getField(mEngine, "mActionHandler").hasMessages(
+                ReflectionHelpers.<Integer>getStaticField(mEngine.getClass(), "RESIZE")));
         shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
 
         assertTrue(isProgressShown());
+    }
+
+    @Test
+    public void rotationWhileLoadingDrawsTheNewOrientation() throws Exception {
+        startLiveService();
+        createEngine();
+        Rect frame = mEngine.getSurfaceHolder().getSurfaceFrame();
+        frame.set(0, 0, 1080, 1920);
+        dispatch(image("new", false));
+        shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+
+        frame.set(0, 0, 1920, 1080);
+        assertEquals("portrait", finishDownloadAndDraw("portrait", 1080, 1920));
+        shadowOf(Looper.getMainLooper()).idleFor(450, TimeUnit.MILLISECONDS);
+        assertEquals("landscape", finishDownloadAndDraw("landscape", 1920, 1080));
+    }
+
+    /** Delivers a prepared file to the pending download and returns the name of the file drawn. */
+    private String finishDownloadAndDraw(String name, int width, int height) throws Exception {
+        File file = new File(mContext.getCacheDir(), name);
+        assertTrue(file.createNewFile());
+        LiveWallpaperService.DownloadBitmap download = image("new", false);
+        download.wallpaper = new WallpaperImage("", file, file);
+        download.width = width;
+        download.height = height;
+        ReflectionHelpers.<ResourceObserver<LiveWallpaperService.DownloadBitmap>>getField(
+                mEngine, "mDisplayDisposable").onNext(download);
+        ReflectionHelpers.callInstanceMethod(mEngine, "drawWallpaper");
+        Bitmap bitmap = ReflectionHelpers.<BitmapCache>getField(mEngine, "mBitmapCache")
+                .get(ReflectionHelpers.<String>callInstanceMethod(download, "key"));
+        return new File(shadowOf(bitmap).getCreatedFromPath()).getName();
     }
 
     @Test
@@ -138,7 +180,6 @@ public class LiveWallpaperServiceTest extends BaseTest {
         ReflectionHelpers.setField(mEngine, "mLastFile", update);
 
         shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
-        Thread.sleep(200); // The faulty write was asynchronous.
 
         assertEquals("new", Settings.getLiveWallpaperBaseUrl());
     }
