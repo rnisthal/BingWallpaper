@@ -230,11 +230,8 @@ public class LiveWallpaperService extends WallpaperService {
             if (original == null || !original.exists()) {
                 throw new IOException("Download wallpaper failure");
             }
-            if (!BingWallpaperUtils.isAutomaticUpdateEligible(this) || !isAutomaticLiveCurrent()) {
-                mServiceHelper.unchanged();
-            } else if (!setWallpaper(config, new DownloadBitmap(image, config))) {
-                throw new IOException("Live wallpaper dispatch failure");
-            }
+            Config automaticConfig = config;
+            new Handler(getMainLooper()).post(() -> dispatchAutomatic(image, automaticConfig));
         } catch (Throwable throwable) {
             if (config != null) {
                 mServiceHelper.failure(config, throwable);
@@ -243,6 +240,18 @@ public class LiveWallpaperService extends WallpaperService {
             }
         } finally {
             mAutomaticUpdateRunning.set(false);
+        }
+    }
+
+    private void dispatchAutomatic(Wallpaper image, Config config) {
+        try {
+            if (!BingWallpaperUtils.isAutomaticUpdateEligible(this) || !isAutomaticLiveCurrent()) {
+                mServiceHelper.unchanged();
+            } else if (!setWallpaper(config, new DownloadBitmap(image, config))) {
+                throw new IOException("Live wallpaper dispatch failure");
+            }
+        } catch (Throwable throwable) {
+            mServiceHelper.failure(config, throwable);
         }
     }
 
@@ -364,6 +373,11 @@ public class LiveWallpaperService extends WallpaperService {
                 // Already recorded by the engine of another display.
                 return true;
             }
+            if (!BingWallpaperUtils.isAutomaticUpdateEligible(this)) {
+                // The day changed while the image was loading.
+                mServiceHelper.unchanged();
+                return false;
+            }
             Settings.setLiveWallpaperBaseUrlAsync(baseUrl).blockingAwait();
             mServiceHelper.success(d.config, d.image,
                     BingWallpaperUtils.shouldCompleteDay(storedBase, baseUrl));
@@ -460,7 +474,10 @@ public class LiveWallpaperService extends WallpaperService {
         public static final int DOWNLOAD_DRAW_DELAY = 400;
         public static final int ENABLE = 456;
         public static final int PREVIEW = 789;
+        public static final int RESIZE = 790;
         private DownloadBitmap mLastFile;
+        // The image being loaded to replace mLastFile. Main thread only.
+        private DownloadBitmap mRequest;
         private HandlerHelper mDrawHandlerHelper;
         private Runnable mDrawRunnable;
         private Runnable mSelectWallpaperRunnable;
@@ -481,13 +498,17 @@ public class LiveWallpaperService extends WallpaperService {
             mDrawHandlerHelper = HandlerHelper.create(TAG, Process.THREAD_PRIORITY_DEFAULT, null);
             mActionHandler = new DelayedHandler(Looper.getMainLooper(), msg -> {
                 if (msg.what == DOWNLOAD_DRAW) {
-                    downloadWallpaper((DownloadBitmap) msg.obj);
+                    startRequest((DownloadBitmap) msg.obj);
                 } else if (msg.what == ENABLE) {
                     @SuppressLint("UnsafeImplicitIntentLaunch")
                     Intent intent = new Intent(ENABLE_LIVE_WALLPAPER);
                     intent.putExtra(EXTRA_ENABLE_LIVE_WALLPAPER, (boolean) msg.obj);
                     LocalBroadcastManager.getInstance(getDisplayContext()).sendBroadcast(intent);
-                } else if (msg.what == PREVIEW) {
+                } else if (msg.what == RESIZE) {
+                    if (mRequest == null && mLastFile != null) {
+                        downloadWallpaper(new DownloadBitmap(mLastFile.image, mLastFile.config));
+                    }
+                } else if (msg.what == PREVIEW && mRequest == null) {
                     Disposable current = mDisplayDisposable;
                     new Thread(() -> previewBingWallpaper(current)).start();
                 }
@@ -511,6 +532,7 @@ public class LiveWallpaperService extends WallpaperService {
         @Override
         public void onDestroy() {
             L.alog().d(TAG, "onDestroy");
+            closeRequest();
             Utils.dispose(mDisplayDisposable);
             Utils.dispose(mPreviewDisposable);
             if (mReceiver != null) {
@@ -541,9 +563,8 @@ public class LiveWallpaperService extends WallpaperService {
                     frame.width(), frame.height());
             String imageUrl = getResolutionImageUrl(mLastFile.image, portrait);
             if (image == null || !imageUrl.equals(image.image.getImageUrl())) {
-                mActionHandler.removeMessages(DOWNLOAD_DRAW);
-                mActionHandler.sendDelayed(DOWNLOAD_DRAW, new DownloadBitmap(mLastFile.image, mLastFile.config),
-                        DOWNLOAD_DRAW_DELAY);
+                mActionHandler.removeMessages(RESIZE);
+                mActionHandler.sendDelayed(RESIZE, DOWNLOAD_DRAW_DELAY);
                 return;
             }
             if (image.eq(mLastFile)) {
@@ -648,6 +669,10 @@ public class LiveWallpaperService extends WallpaperService {
         public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             super.onSurfaceChanged(holder, format, width, height);
             L.alog().d(TAG, "onSurfaceChanged width:%s, height:%s", width, height);
+            postSelectWallpaper();
+        }
+
+        private void postSelectWallpaper() {
             if (mLastFile == null || mDrawHandlerHelper == null) {
                 return;
             }
@@ -691,8 +716,12 @@ public class LiveWallpaperService extends WallpaperService {
                         return;
                     }
                     mLiveDispatchAccepted = true;
+                    if (info.automatic) {
+                        startRequest(info);
+                        return;
+                    }
                     mActionHandler.removeMessages(DOWNLOAD_DRAW);
-                    mActionHandler.sendDelayed(DOWNLOAD_DRAW, info, info.automatic ? 0 : DOWNLOAD_DRAW_DELAY);
+                    mActionHandler.sendDelayed(DOWNLOAD_DRAW, info, DOWNLOAD_DRAW_DELAY);
                 }
             }
         }
@@ -715,7 +744,7 @@ public class LiveWallpaperService extends WallpaperService {
                     if (mDisplayDisposable != current) {
                         return;
                     }
-                    downloadWallpaper(info);
+                    startRequest(info);
                 }
 
                 @Override
@@ -738,24 +767,33 @@ public class LiveWallpaperService extends WallpaperService {
             drawWallpaper(bitmap);
         }
 
-        private void downloadWallpaper(DownloadBitmap wallpaper) {
-            Utils.dispose(mDisplayDisposable);
+        private void startRequest(DownloadBitmap wallpaper) {
+            closeRequest();
+            mRequest = wallpaper;
             if (!isPreview() && !wallpaper.automatic) {
                 Settings.setLiveWallpaperBaseUrl(wallpaper.image.getBaseUrl());
             }
+            downloadWallpaper(wallpaper);
+        }
+
+        private void closeRequest() {
+            if (mRequest != null && mRequest.automatic) {
+                mServiceHelper.unchanged();
+            }
+            mRequest = null;
+        }
+
+        private void downloadWallpaper(DownloadBitmap wallpaper) {
+            Utils.dispose(mDisplayDisposable);
             wallpaper.updateSize(getSurfaceHolder());
             mDisplayDisposable = Utils.addSubscribe(Observable.just(wallpaper)
                     .subscribeOn(Schedulers.io())
                     .retryWhen(new RetryWithDelay(3, 20))
-                    .compose(download())
-                    .doOnDispose(() -> {
-                        if (wallpaper.automatic) {
-                            mServiceHelper.unchanged();
-                        }
-                    }), new Callback.EmptyCallback<DownloadBitmap>() {
+                    .compose(download()), new Callback.EmptyCallback<DownloadBitmap>() {
 
                 @Override
                 public void onSuccess(DownloadBitmap d) {
+                    mRequest = null;
                     if (d.automatic && !commitAutomatic(d)) {
                         // The dropped update may have interrupted another image that was still loading.
                         mActionHandler.sendDelayed(PREVIEW, 0);
@@ -765,13 +803,18 @@ public class LiveWallpaperService extends WallpaperService {
                     mLastFile = d;
                     mImageCache.put(d.key(), d);
                     postDraw();
+                    // The surface may have been resized while this image was loading.
+                    postSelectWallpaper();
                 }
 
                 @Override
                 public void onError(Throwable e) {
+                    mRequest = null;
                     if (wallpaper.automatic) {
                         mServiceHelper.failure(wallpaper.config, e);
                         mActionHandler.sendDelayed(PREVIEW, 0);
+                    } else {
+                        postDraw();
                     }
                 }
             });
