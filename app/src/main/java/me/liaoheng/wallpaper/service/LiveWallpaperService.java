@@ -465,7 +465,8 @@ public class LiveWallpaperService extends WallpaperService {
                     intent.putExtra(EXTRA_ENABLE_LIVE_WALLPAPER, (boolean) msg.obj);
                     LocalBroadcastManager.getInstance(getDisplayContext()).sendBroadcast(intent);
                 } else if (msg.what == PREVIEW) {
-                    new Thread(this::previewBingWallpaper).start();
+                    Disposable current = mDisplayDisposable;
+                    new Thread(() -> previewBingWallpaper(current)).start();
                 }
                 return true;
             });
@@ -673,11 +674,10 @@ public class LiveWallpaperService extends WallpaperService {
             }
         }
 
-        private void previewBingWallpaper() {
+        private void previewBingWallpaper(Disposable current) {
             Config config = new Config.Builder().loadConfig(getApplicationContext()).build();
-            String displayedBase = isPreview() || Settings.isAutomaticUpdateEnabled(getApplicationContext())
-                    ? "" : Settings.getLiveWallpaperBaseUrl();
-            // Keep the displayed image when automatic updates are disabled.
+            // An installed surface only restores its image; the scheduler decides when to update it.
+            String displayedBase = isPreview() ? "" : Settings.getLiveWallpaperBaseUrl();
             Observable<DownloadBitmap> source = TextUtils.isEmpty(displayedBase)
                     ? Observable.just(true).compose(load(config))
                     : Observable.just(new DownloadBitmap(
@@ -688,11 +688,18 @@ public class LiveWallpaperService extends WallpaperService {
 
                 @Override
                 public void onSuccess(DownloadBitmap info) {
+                    // A newer image was requested while this one was loading.
+                    if (mDisplayDisposable != current) {
+                        return;
+                    }
                     downloadWallpaper(info);
                 }
 
                 @Override
                 public void onError(Throwable e) {
+                    if (mDisplayDisposable != current) {
+                        return;
+                    }
                     setWallpaperDef();
                     mServiceHelper.failure(config, e);
                 }
@@ -710,6 +717,9 @@ public class LiveWallpaperService extends WallpaperService {
 
         private void downloadWallpaper(DownloadBitmap wallpaper) {
             Utils.dispose(mDisplayDisposable);
+            if (!isPreview()) {
+                Settings.setLiveWallpaperBaseUrl(wallpaper.image.getBaseUrl());
+            }
             wallpaper.updateSize(getSurfaceHolder());
             mDisplayDisposable = Utils.addSubscribe(Observable.just(wallpaper)
                     .subscribeOn(Schedulers.io())
@@ -721,9 +731,6 @@ public class LiveWallpaperService extends WallpaperService {
                     d.updateSize(getSurfaceHolder());
                     mLastFile = d;
                     mImageCache.put(d.key(), d);
-                    if (!isPreview()) {
-                        Settings.setLiveWallpaperBaseUrl(d.image.getBaseUrl());
-                    }
                     postDraw();
                 }
             });

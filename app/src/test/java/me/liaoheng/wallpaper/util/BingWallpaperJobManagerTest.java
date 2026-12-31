@@ -1,5 +1,6 @@
 package me.liaoheng.wallpaper.util;
 
+import android.app.AlarmManager;
 import android.content.Context;
 import android.os.Looper;
 
@@ -43,7 +44,9 @@ public class BingWallpaperJobManagerTest extends BaseTest {
         WorkManager.initialize(context, new Configuration.Builder().setExecutor(command -> { }).build());
         LocalDate today = LocalDate.now();
         Settings.setJobType(context, Settings.TIMER);
+        AlarmManager alarmManager = context.getSystemService(AlarmManager.class);
         assertTrue(BingWallpaperAlarmManager.scheduleNext(context));
+        assertEquals(1, shadowOf(alarmManager).getScheduledAlarms().size());
         WorkerManager.enqueueTimer(context, today, false).getResult().get();
         assertTrue(WorkerManager.isTimerScheduled(context, today));
         assertFalse(WorkerManager.isTimerScheduled(context, today.plusDays(1)));
@@ -58,7 +61,7 @@ public class BingWallpaperJobManagerTest extends BaseTest {
 
         assertTrue(disabled.get(0, TimeUnit.SECONDS));
         assertEquals(Settings.NONE, Settings.getJobType(context));
-        assertFalse(BingWallpaperAlarmManager.isScheduled(context));
+        assertTrue(shadowOf(alarmManager).getScheduledAlarms().isEmpty());
         assertFalse(WorkerManager.isTimerScheduled(context, today));
     }
 }

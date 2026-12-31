@@ -18,6 +18,7 @@ import me.liaoheng.wallpaper.model.Wallpaper;
 import me.liaoheng.wallpaper.util.IUIHelper;
 import me.liaoheng.wallpaper.util.AutomaticUpdateResult;
 import me.liaoheng.wallpaper.util.BingWallpaperUtils;
+import me.liaoheng.wallpaper.util.Constants;
 import me.liaoheng.wallpaper.util.Settings;
 import me.liaoheng.wallpaper.util.UIHelper;
 import me.liaoheng.wallpaper.util.WallpaperUtils;
@@ -165,6 +166,10 @@ public class SetWallpaperDelegate {
             WallpaperUtils.autoSaveWallpaper(getContext(), TAG, image, wallpaper);
         }
         mUiHelper.setWallpaper(getContext(), config, wallpaper, image.getImageUrl());
+        if (config.getWallpaperMode() != Constants.EXTRA_SET_WALLPAPER_MODE_LOCK) {
+            // The static wallpaper replaced Live, so a later Live surface must not restore its old image.
+            Settings.setLiveWallpaperBaseUrl("");
+        }
     }
 
     private Context getContext() {
