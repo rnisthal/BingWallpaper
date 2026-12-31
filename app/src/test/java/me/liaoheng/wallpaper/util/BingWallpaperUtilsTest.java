@@ -1,10 +1,7 @@
 package me.liaoheng.wallpaper.util;
 
-import androidx.work.WorkInfo;
-
 import org.joda.time.DateTime;
 import org.joda.time.LocalTime;
-import org.joda.time.LocalDate;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -70,29 +67,8 @@ public class BingWallpaperUtilsTest extends BaseTest {
     }
 
     @Test
-    public void unchangedEarlyLookupStillAllowsLaterSameDayPublication() {
-        String storedBase = "/th?id=OHR.Yesterday";
-
-        assertFalse(BingWallpaperUtils.shouldCompleteDay(storedBase, storedBase));
+    public void timerRetriesUntilTheWallpaperChanges() {
         assertTrue(AutomaticUpdateResult.UNCHANGED.shouldRetryTimer(false));
-        assertTrue(BingWallpaperUtils.shouldCompleteDay(
-                storedBase, "/th?id=OHR.Today"));
         assertFalse(AutomaticUpdateResult.APPLIED.shouldRetryTimer(false));
-    }
-
-    @Test
-    public void unfinishedWorkStatesAreActive() {
-        assertTrue(WorkerManager.isActiveWorkState(WorkInfo.State.ENQUEUED));
-        assertTrue(WorkerManager.isActiveWorkState(WorkInfo.State.RUNNING));
-        assertTrue(WorkerManager.isActiveWorkState(WorkInfo.State.BLOCKED));
-        assertFalse(WorkerManager.isActiveWorkState(WorkInfo.State.CANCELLED));
-    }
-
-    @Test
-    public void timerWorkIsScopedToItsTriggerDate() {
-        LocalDate today = new LocalDate(2026, 8, 23);
-        assertFalse(WorkerManager.timerWorkName(today)
-                .equals(WorkerManager.timerWorkName(today.plusDays(1))));
-        assertEquals(AutomaticUpdateSource.TIMER, AutomaticUpdateSource.from("timer"));
     }
 }

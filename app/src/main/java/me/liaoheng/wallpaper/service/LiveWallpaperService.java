@@ -1,7 +1,6 @@
 package me.liaoheng.wallpaper.service;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.app.WallpaperColors;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -113,9 +112,6 @@ public class LiveWallpaperService extends WallpaperService {
                     if (enable) {
                         enable(intent.getBooleanExtra(EXTRA_CONFIRMED_LIVE_STATE, false));
                     }
-                }
-                if (isOrderedBroadcast()) {
-                    setResultCode(Activity.RESULT_OK);
                 }
             }
         }
@@ -251,7 +247,9 @@ public class LiveWallpaperService extends WallpaperService {
                     dispatched = true;
                 }
             }
-            if (!dispatched) {
+            if (dispatched) {
+                WallpaperUtils.autoSaveWallpaper(getApplicationContext(), TAG, image);
+            } else {
                 mServiceHelper.unchanged();
             }
         } catch (Throwable throwable) {
@@ -677,9 +675,15 @@ public class LiveWallpaperService extends WallpaperService {
 
         private void previewBingWallpaper() {
             Config config = new Config.Builder().loadConfig(getApplicationContext()).build();
-            mPreviewDisposable = Utils.addSubscribe(Observable.just(true)
+            String displayedBase = isPreview() || Settings.isAutomaticUpdateEnabled(getApplicationContext())
+                    ? "" : Settings.getLiveWallpaperBaseUrl();
+            // Keep the displayed image when automatic updates are disabled.
+            Observable<DownloadBitmap> source = TextUtils.isEmpty(displayedBase)
+                    ? Observable.just(true).compose(load(config))
+                    : Observable.just(new DownloadBitmap(
+                            new Wallpaper("", "", displayedBase, "", "", "", ""), config));
+            mPreviewDisposable = Utils.addSubscribe(source
                     .subscribeOn(Schedulers.io())
-                    .compose(load(config))
                     .retryWhen(new RetryWithDelay(6, 5)), new Callback.EmptyCallback<DownloadBitmap>() {
 
                 @Override
@@ -717,6 +721,9 @@ public class LiveWallpaperService extends WallpaperService {
                     d.updateSize(getSurfaceHolder());
                     mLastFile = d;
                     mImageCache.put(d.key(), d);
+                    if (!isPreview()) {
+                        Settings.setLiveWallpaperBaseUrl(d.image.getBaseUrl());
+                    }
                     postDraw();
                 }
             });

@@ -181,7 +181,7 @@ public class WorkerManager {
         return today.isAfter(now) ? today.getMillis() - now.getMillis() : 0;
     }
 
-    static String timerWorkName(LocalDate triggerDate) {
+    private static String timerWorkName(LocalDate triggerDate) {
         return TIMER_WORK_PREFIX + triggerDate;
     }
 
@@ -213,7 +213,7 @@ public class WorkerManager {
         try {
             List<WorkInfo> workInfoList = statuses.get();
             for (WorkInfo workInfo : workInfoList) {
-                if (isActiveWorkState(workInfo.getState())) {
+                if (!workInfo.getState().isFinished()) {
                     return true;
                 }
             }
@@ -224,9 +224,5 @@ public class WorkerManager {
         } catch (ExecutionException exception) {
             return false;
         }
-    }
-
-    static boolean isActiveWorkState(WorkInfo.State state) {
-        return !state.isFinished();
     }
 }

@@ -236,6 +236,16 @@ public class Settings {
         return SettingTrayPreferences.get(context).getString(LAST_WALLPAPER_BASE_URL, "");
     }
 
+    private static final String LIVE_WALLPAPER_BASE_URL = "live_wallpaper_base_url";
+
+    public static void setLiveWallpaperBaseUrl(String baseUrl) {
+        SettingTrayPreferences.get().put(LIVE_WALLPAPER_BASE_URL, baseUrl);
+    }
+
+    public static String getLiveWallpaperBaseUrl() {
+        return SettingTrayPreferences.get().getString(LIVE_WALLPAPER_BASE_URL, "");
+    }
+
     public static String getLastWallpaperImageUrl(Context context) {
         return SettingTrayPreferences.get(context).getString(Constants.PREF_LAST_WALLPAPER_IMAGE_URL, "");
     }

@@ -333,24 +333,28 @@ public class SettingTrayPreferences extends PreferenceDataStore {
             return false;
         }
 
+        private static Completable unavailable() {
+            return Completable.error(new IllegalStateException("settings storage unavailable"));
+        }
+
         @Override
         public Completable putStringAsync(@NonNull String key, @NonNull String value) {
-            return Completable.complete();
+            return unavailable();
         }
 
         @Override
         public Completable putIntAsync(@NonNull String key, int value) {
-            return Completable.complete();
+            return unavailable();
         }
 
         @Override
         public Completable putBooleanAsync(@NonNull String key, boolean value) {
-            return Completable.complete();
+            return unavailable();
         }
 
         @Override
         public Completable putStringsAsync(@NonNull Map<String, String> values) {
-            return Completable.complete();
+            return unavailable();
         }
     }
 }

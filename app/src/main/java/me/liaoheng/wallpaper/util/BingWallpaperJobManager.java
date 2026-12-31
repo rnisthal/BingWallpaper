@@ -45,7 +45,7 @@ public class BingWallpaperJobManager {
     private static boolean disableOnce(Context context) {
         try {
             Settings.runAutomaticUpdateTransition(() -> {
-                if (!setLivePollingAndAwait(context, false)) {
+                if (!stopLivePollingAndAwait(context)) {
                     throw new IllegalStateException("disable Live polling timed out");
                 }
                 Throwable stateFailure = null;
@@ -171,7 +171,7 @@ public class BingWallpaperJobManager {
     private static boolean enableSystemLocked(Context context) {
         long time = TimeUnit.HOURS.toSeconds(Settings.getAutomaticUpdateInterval(context));
         int previousJobType = Settings.getJobType(context);
-        if (previousJobType == Settings.LIVE_WALLPAPER && !setLivePollingAndAwait(context, false)) {
+        if (previousJobType == Settings.LIVE_WALLPAPER && !stopLivePollingAndAwait(context)) {
             return false;
         }
         try {
@@ -221,7 +221,7 @@ public class BingWallpaperJobManager {
     private static boolean enableTimerLocked(Context context) {
         LocalTime updateTime = BingWallpaperUtils.getDayUpdateTime(context);
         int previousJobType = Settings.getJobType(context);
-        if (previousJobType == Settings.LIVE_WALLPAPER && !setLivePollingAndAwait(context, false)) {
+        if (previousJobType == Settings.LIVE_WALLPAPER && !stopLivePollingAndAwait(context)) {
             return false;
         }
         try {
@@ -466,7 +466,7 @@ public class BingWallpaperJobManager {
                 WorkerManager.enqueueTimer(context, today, false).getResult().get();
             }
             WorkerManager.cancelPeriodic(context);
-            boolean liveStopped = setLivePollingAndAwait(context, false);
+            boolean liveStopped = stopLivePollingAndAwait(context);
             if (liveStopped && alarmScheduled) {
                 return true;
             }
@@ -524,25 +524,25 @@ public class BingWallpaperJobManager {
         context.sendBroadcast(intent, LiveWallpaperService.PERMISSION_UPDATE_LIVE_WALLPAPER);
     }
 
-    private static boolean setLivePollingAndAwait(Context context, boolean enabled) {
+    /**
+     * The ordered broadcast completes after a running Live service has stopped polling, or
+     * immediately when there is no Live service.
+     */
+    private static boolean stopLivePollingAndAwait(Context context) {
         Intent intent = new Intent(LiveWallpaperService.ENABLE_LIVE_WALLPAPER);
-        intent.putExtra(LiveWallpaperService.EXTRA_ENABLE_LIVE_WALLPAPER, enabled);
-        intent.putExtra(LiveWallpaperService.EXTRA_CONFIRMED_LIVE_STATE, enabled);
+        intent.putExtra(LiveWallpaperService.EXTRA_ENABLE_LIVE_WALLPAPER, false);
         intent.setPackage(context.getPackageName());
         CountDownLatch completed = new CountDownLatch(1);
-        AtomicBoolean acknowledged = new AtomicBoolean(false);
         BroadcastReceiver resultReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ignored, Intent resultIntent) {
-                acknowledged.set(getResultCode() == Activity.RESULT_OK);
                 completed.countDown();
             }
         };
         context.sendOrderedBroadcast(intent, LiveWallpaperService.PERMISSION_UPDATE_LIVE_WALLPAPER,
-                resultReceiver, new Handler(Looper.getMainLooper()), Activity.RESULT_CANCELED,
-                null, null);
+                resultReceiver, new Handler(Looper.getMainLooper()), Activity.RESULT_OK, null, null);
         try {
-            return completed.await(5, TimeUnit.SECONDS) && acknowledged.get();
+            return completed.await(5, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return false;
